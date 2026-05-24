@@ -37,6 +37,8 @@
     "tooling/*",
     "sites/*",
     "examples/*",
+    "examples/techdays-lab/apps/*",
+    "examples/techdays-lab/packages/*",
     "bridge/worker"
   ],
   "devDependencies": {
