@@ -7,5 +7,8 @@
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts"
+  },
+  "peerDependencies": {
+    "@opencode-ai/sdk": "^1.1.40"
   }
 }

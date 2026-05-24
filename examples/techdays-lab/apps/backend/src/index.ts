@@ -26,7 +26,7 @@ export default {
       const sandboxId = url.searchParams.get('id');
       const sessionName = url.searchParams.get('session');
       if (!sandboxId) return new Response('missing ?id', { status: 400 });
-      if (request.headers.get('Upgrade') !== 'websocket') {
+      if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
         return new Response('expected websocket', { status: 426 });
       }
       const sandbox = getSandbox(env.Sandbox, sandboxId);
@@ -96,7 +96,12 @@ const LANDING_HTML = `<!doctype html>
         const res = await fetch('/join', { method: 'POST' });
         if (!res.ok) throw new Error(res.statusText);
         const { labUrl } = await res.json();
-        status.innerHTML = 'Ready. Redirecting to <code>' + labUrl + '</code>...';
+        status.textContent = '';
+        status.appendChild(document.createTextNode('Ready. Redirecting to '));
+        const code = document.createElement('code');
+        code.textContent = labUrl;
+        status.appendChild(code);
+        status.appendChild(document.createTextNode('...'));
         window.location.href = labUrl;
       } catch (e) {
         status.textContent = 'Failed: ' + e.message;

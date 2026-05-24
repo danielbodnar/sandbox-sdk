@@ -1256,6 +1256,10 @@ table.tools a + a { margin-left: var(--space-sm); }
         <div class="row"><span class="label">prereqs</span><span class="value">a laptop and one agent CLI</span></div>
         <div class="row"><span class="label">tooling</span><span class="value">tool-agnostic. bring what you use.</span></div>
       </div>
+      <div id="lab-launcher" style="margin-top: var(--space-lg);">
+        <button id="launch-lab" style="font-family: var(--font-display); font-size: 0.875rem; font-weight: 500; padding: 0.625rem 1.25rem; border: 1px solid var(--accent); border-radius: 4px; background: var(--accent-tint); color: var(--accent); cursor: pointer; transition: background var(--dur-fast) var(--ease-out);">Launch your lab</button>
+        <span id="launch-status" style="margin-left: var(--space-sm); color: var(--ink-3); font-size: 0.8125rem;"></span>
+      </div>
     </header>
 
     <div class="stand">
@@ -1781,9 +1785,9 @@ Output format: markdown summary with inline diffs.</pre>
     themeButtons.light.setAttribute('aria-pressed', 'false');
   }
 
-  themeButtons.dark .addEventListener('click', () => setTheme('dark'));
+  themeButtons.dark.addEventListener('click', () => setTheme('dark'));
   themeButtons.light.addEventListener('click', () => setTheme('light'));
-  themeButtons.auto .addEventListener('click', () => setTheme('auto'));
+  themeButtons.auto.addEventListener('click', () => setTheme('auto'));
 
   // React to OS-level theme changes when on auto
   mql.addEventListener('change', e => {
@@ -1950,8 +1954,9 @@ Output format: markdown summary with inline diffs.</pre>
 </script>
 <script type="module">
 // =============================================================
-// TERMINAL — just-bash from CDN, wired to the slide-up panel.
-// Falls back gracefully if the package can't load (offline / CSP).
+// TERMINAL — wired to the backend via WebSocket (/ws/terminal).
+// Requires a sandboxId from /api/join. Falls back gracefully if
+// no sandbox is provisioned yet.
 // =============================================================
 const panel = document.getElementById('term-panel');
 const toggle = document.getElementById('term-toggle');
@@ -1960,10 +1965,10 @@ const output = document.getElementById('term-output');
 const input = document.getElementById('term-input');
 const statusLabel = document.getElementById('term-status-label');
 
-let bash = null;
 let history = [];
 let historyIndex = -1;
 let isOpen = false;
+let ws = null;
 
 function setState(state, label) {
   panel.dataset.state = state;
@@ -1975,7 +1980,6 @@ function setOpen(open) {
   panel.classList.toggle('is-open', open);
   toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
   if (open && !input.disabled) {
-    // small delay lets the transition start, focus avoids visual jank
     requestAnimationFrame(() => input.focus());
   }
 }
@@ -1992,84 +1996,108 @@ function escapeHtml(s) {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-// === Load just-bash from CDN ===
-(async () => {
-  try {
-    const mod = await import('https://esm.sh/just-bash@latest');
-    const Bash = mod.Bash || mod.default?.Bash;
-    if (!Bash) throw new Error('Bash export not found');
+function getBackendOrigin() {
+  // In local dev, the backend runs on :8787. In production, use the
+  // configured host. The /api/join proxy means we can also infer from
+  // the join response, but for the terminal WS we need the backend directly.
+  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+    return 'http://localhost:8787';
+  }
+  return 'https://techdays-lab.bitbuilder.workers.dev';
+}
 
-    bash = new Bash({
-      files: {
-        '/home/user/AGENTS.md': `# Project: ai-agents-lab
+function connectTerminal(sandboxId) {
+  const origin = getBackendOrigin();
+  const wsProto = origin.startsWith('https') ? 'wss' : 'ws';
+  const host = origin.replace(/^https?:\/\//, '');
+  const wsUrl = `${wsProto}://${host}/ws/terminal?id=${encodeURIComponent(sandboxId)}`;
 
-Stack: Bun + TypeScript + Vitest
-Style: strict, no any, named exports
-`,
-        '/home/user/.claude/commands/review.md': `---
-description: Review staged changes before commit
----
+  setState('connecting', 'connecting');
+  ws = new WebSocket(wsUrl);
 
-Run \`git diff --staged\`, then check each file.
-`,
-        '/home/user/lessons/README.md': `# Lessons
-
-Each lesson lives on its own branch:
-- lesson/foundation
-- lesson/skills-and-mcp
-- lesson/your-skill
-- lesson/guardrails
-- lesson/automation
-`,
-      },
-      env: { USER: 'agent', HOME: '/home/user', SHELL: '/bin/bash' },
-      cwd: '/home/user',
-    });
-
+  ws.addEventListener('open', () => {
+    setState('ready', 'connected');
     input.disabled = false;
-    input.placeholder = 'try: ls, cat AGENTS.md, echo $USER, help';
-    setState('ready', 'ready');
-  } catch (err) {
-    setState('disabled', 'unavailable');
-    input.placeholder = 'terminal unavailable in this environment';
-    appendEntry(`<div class="stderr">Terminal could not load: ${escapeHtml(String(err.message || err))}</div>
-<div class="meta">The page works without it — this is a runtime sandbox that requires network access to a CDN. Try opening this file from a normal browser context.</div>`);
+    input.placeholder = 'terminal connected to your sandbox';
+    if (isOpen) input.focus();
+  });
+
+  ws.addEventListener('message', (event) => {
+    appendEntry(`<div class="stdout">${escapeHtml(String(event.data))}</div>`);
+  });
+
+  ws.addEventListener('close', () => {
+    setState('disabled', 'disconnected');
+    input.disabled = true;
+    ws = null;
+  });
+
+  ws.addEventListener('error', () => {
+    setState('disabled', 'error');
+    input.disabled = true;
+    ws = null;
+  });
+}
+
+// Check for an existing sandbox or show a provision CTA
+(function () {
+  const savedId = localStorage.getItem('techdays-sandbox-id');
+  if (savedId) {
+    connectTerminal(savedId);
+  } else {
+    setState('disabled', 'no sandbox');
+    input.disabled = true;
+    input.placeholder = 'launch your lab to enable the terminal';
+    appendEntry(`<div class="meta">No active lab session. Click “Launch your lab” above to provision a sandbox, then the terminal will connect automatically.</div>`);
   }
 })();
 
-// === Run a command ===
-async function runCommand(cmd) {
+// === "Launch your lab" button ===
+const launchBtn = document.getElementById('launch-lab');
+const launchStatus = document.getElementById('launch-status');
+if (launchBtn) {
+  launchBtn.addEventListener('click', async () => {
+    launchBtn.disabled = true;
+    launchStatus.textContent = 'Provisioning...';
+    try {
+      const res = await fetch('/api/join', { method: 'POST' });
+      if (!res.ok) throw new Error(res.statusText);
+      const data = await res.json();
+      localStorage.setItem('techdays-sandbox-id', data.sandboxId);
+      launchStatus.textContent = 'Connected.';
+      launchBtn.textContent = 'Lab running';
+      connectTerminal(data.sandboxId);
+    } catch (err) {
+      launchStatus.textContent = 'Failed: ' + err.message;
+      launchBtn.disabled = false;
+    }
+  });
+
+  // If already provisioned, update button state
+  if (localStorage.getItem('techdays-sandbox-id')) {
+    launchBtn.textContent = 'Lab running';
+    launchBtn.disabled = true;
+  }
+}
+
+// === Send a command over WebSocket ===
+function runCommand(cmd) {
   const trimmed = cmd.trim();
   if (!trimmed) return;
 
-  // Echo the command
   appendEntry(`<div class="echo"><span class="prompt">$</span>${escapeHtml(cmd)}</div>`);
 
-  // Special client-side commands
   if (trimmed === 'clear' || trimmed === 'cls') {
     output.innerHTML = '';
     return;
   }
 
-  if (!bash) {
-    appendEntry(`<div class="stderr">Terminal not ready.</div>`);
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    appendEntry(`<div class="stderr">Terminal not connected.</div>`);
     return;
   }
 
-  try {
-    const result = await bash.exec(trimmed);
-    if (result.stdout) {
-      appendEntry(`<div class="stdout">${escapeHtml(result.stdout.replace(/\n$/, ''))}</div>`);
-    }
-    if (result.stderr) {
-      appendEntry(`<div class="stderr">${escapeHtml(result.stderr.replace(/\n$/, ''))}</div>`);
-    }
-    if (result.exitCode !== 0 && !result.stderr) {
-      appendEntry(`<div class="meta">exit ${result.exitCode}</div>`);
-    }
-  } catch (err) {
-    appendEntry(`<div class="stderr">${escapeHtml(String(err.message || err))}</div>`);
-  }
+  ws.send(trimmed + '\n');
 }
 
 // === Input handling ===

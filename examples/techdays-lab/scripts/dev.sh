@@ -11,6 +11,12 @@ if [ ! -f apps/backend/.dev.vars ]; then
   exit 1
 fi
 
+# Point the frontend at the local backend during dev
+if [ ! -f apps/frontend/.dev.vars ]; then
+  echo 'BACKEND_URL=http://localhost:8787' > apps/frontend/.dev.vars
+  echo "Created apps/frontend/.dev.vars (BACKEND_URL → localhost:8787)"
+fi
+
 trap 'kill 0' EXIT
 
 (cd apps/backend  && wrangler dev --port 8787) &
