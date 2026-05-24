@@ -8,7 +8,7 @@
     "dev": "bash scripts/dev.sh",
     "deploy": "bash scripts/deploy.sh",
     "verify": "bash scripts/verify.sh",
-    "typecheck": "npm run --workspaces typecheck --if-present",
+    "typecheck": "bun run --filter '*' typecheck",
     "start:lab": "bash scripts/start.sh"
   },
   "devDependencies": {

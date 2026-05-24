@@ -7,6 +7,12 @@ import { handlePreflight } from './cors';
 
 export { Sandbox, ContainerProxy };
 
+const VALID_SANDBOX_ID = /^[a-zA-Z0-9_-]{1,64}$/;
+
+function isValidSandboxId(id: string): boolean {
+  return VALID_SANDBOX_ID.test(id);
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -26,6 +32,9 @@ export default {
       const sandboxId = url.searchParams.get('id');
       const sessionName = url.searchParams.get('session');
       if (!sandboxId) return new Response('missing ?id', { status: 400 });
+      if (!isValidSandboxId(sandboxId)) {
+        return new Response('invalid sandbox id', { status: 400 });
+      }
       if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
         return new Response('expected websocket', { status: 426 });
       }
@@ -40,7 +49,10 @@ export default {
     // OpenCode UI proxy: /lab/:id/...
     const labMatch = url.pathname.match(/^\/lab\/([^/]+)(\/.*)?$/);
     if (labMatch) {
-      const sandboxId = labMatch[1];
+      const sandboxId = decodeURIComponent(labMatch[1]);
+      if (!isValidSandboxId(sandboxId)) {
+        return new Response('invalid sandbox id', { status: 400 });
+      }
       const sandbox = getSandbox(env.Sandbox, sandboxId);
 
       let runtimeConfig;

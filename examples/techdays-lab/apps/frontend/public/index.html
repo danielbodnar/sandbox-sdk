@@ -1996,15 +1996,29 @@ function escapeHtml(s) {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+// Derive the backend WS origin from the labUrl returned by /api/join,
+// so the terminal always targets the same backend the join response came from.
+let backendOrigin = null;
+
+function setBackendOrigin(labUrl) {
+  try {
+    const parsed = new URL(labUrl);
+    backendOrigin = parsed.origin;
+  } catch {
+    backendOrigin = null;
+  }
+}
+
 function getBackendOrigin() {
-  // In local dev, the backend runs on :8787. In production, use the
-  // configured host. The /api/join proxy means we can also infer from
-  // the join response, but for the terminal WS we need the backend directly.
+  if (backendOrigin) return backendOrigin;
   if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
     return 'http://localhost:8787';
   }
   return 'https://techdays-lab.bitbuilder.workers.dev';
 }
+
+const decoder = new TextDecoder();
+const encoder = new TextEncoder();
 
 function connectTerminal(sandboxId) {
   const origin = getBackendOrigin();
@@ -2012,8 +2026,9 @@ function connectTerminal(sandboxId) {
   const host = origin.replace(/^https?:\/\//, '');
   const wsUrl = `${wsProto}://${host}/ws/terminal?id=${encodeURIComponent(sandboxId)}`;
 
-  setState('connecting', 'connecting');
+  setState('loading', 'connecting');
   ws = new WebSocket(wsUrl);
+  ws.binaryType = 'arraybuffer';
 
   ws.addEventListener('open', () => {
     setState('ready', 'connected');
@@ -2023,7 +2038,19 @@ function connectTerminal(sandboxId) {
   });
 
   ws.addEventListener('message', (event) => {
-    appendEntry(`<div class="stdout">${escapeHtml(String(event.data))}</div>`);
+    if (event.data instanceof ArrayBuffer) {
+      const text = decoder.decode(event.data);
+      appendEntry(`<div class="stdout">${escapeHtml(text)}</div>`);
+    } else if (typeof event.data === 'string') {
+      try {
+        const ctrl = JSON.parse(event.data);
+        if (ctrl.type === 'error') {
+          appendEntry(`<div class="stderr">${escapeHtml(ctrl.message || 'terminal error')}</div>`);
+        }
+      } catch {
+        appendEntry(`<div class="stdout">${escapeHtml(event.data)}</div>`);
+      }
+    }
   });
 
   ws.addEventListener('close', () => {
@@ -2042,6 +2069,8 @@ function connectTerminal(sandboxId) {
 // Check for an existing sandbox or show a provision CTA
 (function () {
   const savedId = localStorage.getItem('techdays-sandbox-id');
+  const savedLabUrl = localStorage.getItem('techdays-lab-url');
+  if (savedLabUrl) setBackendOrigin(savedLabUrl);
   if (savedId) {
     connectTerminal(savedId);
   } else {
@@ -2064,9 +2093,14 @@ if (launchBtn) {
       if (!res.ok) throw new Error(res.statusText);
       const data = await res.json();
       localStorage.setItem('techdays-sandbox-id', data.sandboxId);
-      launchStatus.textContent = 'Connected.';
+      if (data.labUrl) {
+        localStorage.setItem('techdays-lab-url', data.labUrl);
+        setBackendOrigin(data.labUrl);
+      }
+      launchStatus.textContent = 'Lab provisioned.';
       launchBtn.textContent = 'Lab running';
       connectTerminal(data.sandboxId);
+      if (data.labUrl) window.open(data.labUrl, '_blank');
     } catch (err) {
       launchStatus.textContent = 'Failed: ' + err.message;
       launchBtn.disabled = false;
@@ -2097,7 +2131,7 @@ function runCommand(cmd) {
     return;
   }
 
-  ws.send(trimmed + '\n');
+  ws.send(encoder.encode(trimmed + '\n'));
 }
 
 // === Input handling ===

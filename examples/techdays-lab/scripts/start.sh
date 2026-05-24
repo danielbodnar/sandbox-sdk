@@ -11,8 +11,14 @@ else
   RESPONSE=$(curl -fsSL -X POST "$BACKEND/join")
 fi
 
-LAB_URL=$(echo "$RESPONSE" | sed -n 's/.*"labUrl":"\([^"]*\)".*/\1/p')
-SANDBOX_ID=$(echo "$RESPONSE" | sed -n 's/.*"sandboxId":"\([^"]*\)".*/\1/p')
+LAB_URL=$(node -e "process.stdout.write(JSON.parse(process.argv[1]).labUrl)" "$RESPONSE")
+SANDBOX_ID=$(node -e "process.stdout.write(JSON.parse(process.argv[1]).sandboxId)" "$RESPONSE")
+
+if [ -z "$LAB_URL" ] || [ -z "$SANDBOX_ID" ]; then
+  echo "  Error: failed to parse /join response"
+  echo "  Raw response: $RESPONSE"
+  exit 1
+fi
 
 echo
 echo "  Lab URL:    $LAB_URL"

@@ -1,5 +1,9 @@
 ANTHROPIC_API_KEY=<your-key-here>
 
+# Local dev overrides (so /join returns localhost URLs)
+FRONTEND_URL=http://localhost:8788
+BACKEND_URL=http://localhost:8787
+
 # Optional: route via Cloudflare AI Gateway instead of direct Anthropic
 # CLOUDFLARE_ACCOUNT_ID=5dae265f74e6077ad674a3d855bf9853
 # CLOUDFLARE_GATEWAY_ID=

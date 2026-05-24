@@ -8,7 +8,7 @@ const DEFAULT_TTL_HOURS = 4;
 
 const VALID_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 
-function deriveBaseUrl(request: Request, envUrl: string): string {
+function deriveBackendBase(request: Request, envUrl: string): string {
   const reqOrigin = new URL(request.url).origin;
   if (reqOrigin.includes('localhost') || reqOrigin.includes('127.0.0.1')) {
     return reqOrigin;
@@ -53,14 +53,13 @@ export async function handleJoin(
     Date.now() + DEFAULT_TTL_HOURS * 60 * 60 * 1000
   ).toISOString();
 
-  const backendBase = deriveBaseUrl(request, env.BACKEND_URL);
-  const frontendBase = deriveBaseUrl(request, env.FRONTEND_URL);
+  const backendBase = deriveBackendBase(request, env.BACKEND_URL);
   const encodedId = encodeURIComponent(sandboxId);
 
   const response: JoinResponse = {
     sandboxId,
     labUrl: `${backendBase}/lab/${encodedId}/`,
-    frontendLink: `${frontendBase}/?lab=${encodedId}`,
+    frontendLink: `${env.FRONTEND_URL}/?lab=${encodedId}`,
     expiresAt,
     instructions:
       'Open labUrl directly for the full OpenCode environment, ' +
